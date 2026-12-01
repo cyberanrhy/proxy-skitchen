@@ -1,4 +1,4 @@
-import json, base64, urllib.parse
+import json, base64, re, urllib.parse
 from .compat import *
 
 _FLAG_CACHE: dict[str, str] = {}
@@ -148,6 +148,46 @@ def is_plain_proxy(protocol_or_uri: str) -> bool:
     if "://" in text:
         text = text.split("://", 1)[0]
     return text in PLAIN_PROXY_PROTOCOLS
+
+
+_GH_RAW_RE = re.compile(
+    r'^https?://raw\.githubusercontent\.com/([^/\s]+)/([^/\s]+)/([^/\s]+)/(.*)$')
+_GH_BLOB_RE = re.compile(
+    r'^https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s]+?)/(?:blob|raw)/([^/\s]+)/(.*)$')
+_GH_REPO_URL_RE = re.compile(
+    r'^https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?/?(?:$|/(?:tree|blob)/.*)')
+_GH_SHORT_REPO_RE = re.compile(r'^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$')
+
+
+def parse_github_repo_input(text: str) -> tuple[str, str | None]:
+    """Split whatever the user pasted into ``(owner/repo, file path | None)``.
+
+    Users paste full links, not ``owner/repo``: a repo page, a ``blob`` link,
+    a ``raw.githubusercontent.com`` URL, or a link with an empty path. Sending
+    such a string straight to the contents API yields 404, so normalise it.
+    Unrecognised input is returned unchanged with no path.
+    """
+    t = (text or "").strip()
+    if not t:
+        return "", None
+
+    m = _GH_RAW_RE.match(t)
+    if m:
+        return f"{m.group(1)}/{m.group(2)}", m.group(4).strip("/") or None
+
+    m = _GH_BLOB_RE.match(t)
+    if m:
+        return f"{m.group(1)}/{m.group(2)}", m.group(4).strip("/") or None
+
+    m = _GH_REPO_URL_RE.match(t)
+    if m:
+        return f"{m.group(1)}/{m.group(2)}", None
+
+    m = _GH_SHORT_REPO_RE.match(t)
+    if m:
+        return f"{m.group(1)}/{m.group(2)}", None
+
+    return t, None
 
 
 class ProxyEntry:

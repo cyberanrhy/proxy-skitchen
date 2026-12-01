@@ -11,7 +11,7 @@ def _debug(msg: str):
 
 from .compat import *
 from .compat import _write_log, DEBUG_LOG_PATHS
-from .models import ProxyEntry, ProxyTableModel, _auth_data, _settings_data, _save_auth, _load_auth, _save_settings, _load_settings, PERF_PRESETS, THEMES, current_theme, set_theme, country_flag, _get_tokens, is_plain_proxy
+from .models import ProxyEntry, ProxyTableModel, _auth_data, _settings_data, _save_auth, _load_auth, _save_settings, _load_settings, PERF_PRESETS, THEMES, current_theme, set_theme, country_flag, _get_tokens, is_plain_proxy, parse_github_repo_input
 from .parsers import is_proxy_uri, extract_uris, get_server_port, get_protocol
 from .exporters import format_raw, format_v2rayn, format_singbox, format_clash, format_hiddify, format_amnezia, smart_name, _country_to_code, _is_valid_entry, _entry_ok, _clean_uri, wireguard_conf_from_entry, validate_content, DEFAULT_DOH
 from .workers import NetworkWorker, TesterWorker, GitHubSearchWorker, StrategyWorker
@@ -3155,32 +3155,21 @@ class ExportPage(WizardPage):
         text = text.strip()
         _settings_data["gh_repo"] = text
         self._save_timer.start()
-        raw_m = re.match(r'https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([^/]+)/(.+)', text)
-        if raw_m:
-            repo = f"{raw_m.group(1)}/{raw_m.group(2)}"
-            file_path = raw_m.group(4)
+        repo, file_path = parse_github_repo_input(text)
+        changed = False
+        if repo and repo != text:
             _settings_data["gh_repo"] = repo
-            _settings_data["gh_file"] = file_path
             self.gh_repo_input.blockSignals(True)
-            self.gh_file_input.blockSignals(True)
             self.gh_repo_input.setText(repo)
-            self.gh_file_input.setText(file_path)
             self.gh_repo_input.blockSignals(False)
-            self.gh_file_input.blockSignals(False)
-            _save_settings(_settings_data)
-            return
-        gh_m = re.match(r'https?://github\.com/([^/]+)/([^/]+)/blob/([^/]+)/(.+)', text)
-        if gh_m:
-            repo = f"{gh_m.group(1)}/{gh_m.group(2)}"
-            file_path = gh_m.group(4)
-            _settings_data["gh_repo"] = repo
+            changed = True
+        if file_path:
             _settings_data["gh_file"] = file_path
-            self.gh_repo_input.blockSignals(True)
             self.gh_file_input.blockSignals(True)
-            self.gh_repo_input.setText(repo)
             self.gh_file_input.setText(file_path)
-            self.gh_repo_input.blockSignals(False)
             self.gh_file_input.blockSignals(False)
+            changed = True
+        if changed:
             _save_settings(_settings_data)
 
     def _get_format_func(self):
@@ -3472,8 +3461,8 @@ class ExportPage(WizardPage):
     def _on_github_push(self):
         if not self._recheck_if_needed():
             return
-        repo = self.gh_repo_input.text().strip()
-        file_path = self.gh_file_input.text().strip()
+        repo, url_path = parse_github_repo_input(self.gh_repo_input.text())
+        file_path = url_path or self.gh_file_input.text().strip().lstrip("/")
         if not repo or not file_path:
             QMessageBox.warning(self, _("msg.warning"), _("export.github.no_settings"))
             return
